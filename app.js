@@ -2,7 +2,7 @@ import { db, photoKey } from "./db.js";
 import { parseTemplate, parsePhotoBook, defaultLayout, MODEL_VER } from "./template.js";
 import { buildWorkbook, exportFileName } from "./export.js";
 
-const APP_VERSION = "0.8.4";
+const APP_VERSION = "0.8.5";
 const $app = document.getElementById("app");
 
 const S = {
@@ -594,8 +594,10 @@ async function renderPhotos(keepScroll) {
     <button type="button" class="btn block dashed" data-action="addsec">${I.plus}<span>구역 추가</span></button>
     <button type="button" class="btn ghost block small-btn" data-action="resetlayout">사진 배치를 양식 기본값으로 되돌리기</button>
     ${S.sel ? `<div class="sel-bar"><span>삭제할 사진을 누르세요<br><b id="selCount">${S.sel.size}</b>장 선택</span>
-      <button type="button" class="btn danger sm" data-action="seldel">${I.trash}<span>삭제</span></button>
-      <button type="button" class="btn sm" data-action="selcancel">취소</button></div>` : ""}`;
+      <div class="sel-actions">
+        <button type="button" class="btn danger sm" data-action="seldel">${I.trash}<span>사진만 삭제</span></button>
+        <button type="button" class="btn danger sm" data-action="seldel" data-mode="slot">${I.trash}<span>칸까지 삭제</span></button>
+        <button type="button" class="btn sm" data-action="selcancel">취소</button></div></div>` : ""}`;
   if (keepScroll) window.scrollTo(0, y);
 }
 
@@ -826,14 +828,20 @@ document.addEventListener("click", async (e) => {
     await renderPhotos(true);
   } else if (act === "seldel") {
     if (!S.sel.size) return toast("삭제할 사진을 선택하세요");
-    if (!await confirmBox(`선택한 사진 ${S.sel.size}장을 삭제할까요?
-사진 칸은 그대로 남습니다.`)) return;
+    const slots = t.dataset.mode === "slot"; // 칸까지 삭제 = 엑셀에서도 제거
     const n = S.sel.size;
+    if (!await confirmBox(slots
+      ? `선택한 ${n}칸을 삭제할까요?\n엑셀에서도 이 칸들이 빠지고, 들어 있던 사진도 지워집니다.`
+      : `선택한 사진 ${n}장을 삭제할까요?\n사진 칸은 그대로 남습니다.`)) return;
     await deletePhotos([...S.sel]);
+    if (slots) {
+      for (const sec of layoutOf(S.rec).sections) sec.slots = sec.slots.filter((s) => !S.sel.has(s.id));
+      saveSoon();
+    }
     S.sel = null;
     await renderPhotos(true);
     refreshSummary();
-    toast(`사진 ${n}장을 삭제했습니다`);
+    toast(slots ? `${n}칸을 삭제했습니다` : `사진 ${n}장을 삭제했습니다`);
   } else if (act === "delphoto") {
     const o = t.closest(".sheet-overlay");
     if (!await confirmBox("이 사진을 삭제할까요?")) return;

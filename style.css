@@ -344,4 +344,8 @@ body.on-main { background: #f4f7fb; }
 .slot.picked { outline: 3px solid var(--ng); outline-offset: -1px; }
 .slot.picked .slot-img::after { content: "✓"; position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--ng); color: #fff; font-weight: 700; }
 .sel-bar { position: sticky; bottom: 12px; z-index: 5; display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 4px 16px rgba(0,0,0,.15); font-size: 13px; }
-.sel-bar span:first-child { flex: 1; }
+.sel-bar { flex-wrap: wrap; }
+.sel-bar > span { flex: 1 1 100%; }
+.sel-actions { display: flex; gap: 8px; width: 100%; }
+.sel-actions .btn { flex: 1; padding: 0 6px; gap: 4px; white-space: nowrap; }
+.sel-actions [data-action=selcancel] { flex: none; padding: 0 12px; }
