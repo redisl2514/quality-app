@@ -2,7 +2,7 @@ import { db, photoKey } from "./db.js";
 import { parseTemplate, parsePhotoBook, defaultLayout, MODEL_VER } from "./template.js";
 import { buildWorkbook, exportFileName } from "./export.js";
 
-const APP_VERSION = "0.8.5";
+const APP_VERSION = "0.8.6";
 const $app = document.getElementById("app");
 
 const S = {
@@ -341,7 +341,7 @@ async function renderProject(pid) {
           <span class="menu-icon">${I.camera}</span>
           <span class="menu-text">
             <strong>설비 Check 사진</strong>
-            <small>사진 21칸 · 엑셀 내보내기</small>
+            <small>사진 촬영 · 엑셀 내보내기</small>
           </span>
           ${edoing ? `<span class="menu-badge">${edoing}</span>` : ""}
           <span class="menu-arrow">${I.chevron}</span>

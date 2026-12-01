@@ -1,6 +1,6 @@
 // 오프라인 실행용 캐시 (HTTPS 주소에서만 동작)
 // 앱 파일을 수정하면 CACHE 버전을 올려야 휴대폰에 새 버전이 반영됩니다.
-const CACHE = "packing-check-v21";
+const CACHE = "packing-check-v22";
 const ASSETS = [
   "./", "index.html", "style.css", "app.js", "db.js", "template.js", "export.js",
   "vendor/exceljs.min.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/logo.png", "equip-photo.xlsx", "template.xlsx",
