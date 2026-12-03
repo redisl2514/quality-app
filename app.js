@@ -2,7 +2,7 @@ import { db, photoKey } from "./db.js";
 import { parseTemplate, parsePhotoBook, defaultLayout, MODEL_VER } from "./template.js";
 import { buildWorkbook, buildIssueWorkbook, exportFileName } from "./export.js";
 
-const APP_VERSION = "0.9.0";
+const APP_VERSION = "0.9.1";
 const $app = document.getElementById("app");
 
 const S = {
@@ -869,12 +869,10 @@ async function doExport() {
     rec.exportedAt = Date.now();
     await db.put("records", rec);
     busy();
-    const canShare = !!(navigator.canShare && navigator.canShare({ files: [file] }));
     const o = sheet(`
       <div class="sheet-head"><strong>엑셀 파일이 준비됐습니다</strong><small>${esc(name)} · ${(file.size / 1024 / 1024).toFixed(1)}MB</small></div>
       <div class="sheet-actions">
-        ${canShare ? `<button class="btn primary" data-action="share">${I.share}<span>공유 (카카오톡·메일 등)</span></button>` : ""}
-        <button class="btn ${canShare ? "" : "primary"}" data-action="download">${I.download}<span>휴대폰에 저장 (다운로드)</span></button>
+        <button class="btn primary" data-action="download">${I.download}<span>휴대폰에 저장 (다운로드)</span></button>
         <button class="btn ghost" data-action="close">닫기</button>
       </div>`);
     o._file = file;
@@ -1075,10 +1073,6 @@ document.addEventListener("click", async (e) => {
     t.nextElementSibling.textContent = full ? "원본 전체 보기입니다. 누르면 엑셀에 들어가는 영역으로 돌아갑니다." : "엑셀에 들어가는 영역입니다. 누르면 원본 전체를 봅니다.";
   } else if (act === "export") {
     doExport();
-  } else if (act === "share") {
-    const f = t.closest(".sheet-overlay")._file;
-    try { await navigator.share({ files: [f], title: f.name }); closeSheet(); }
-    catch (err) { if (err.name !== "AbortError") { toast("공유하지 못해 다운로드합니다"); downloadFile(f); } }
   } else if (act === "download") {
     downloadFile(t.closest(".sheet-overlay")._file);
     toast("다운로드 폴더에 저장됩니다");
