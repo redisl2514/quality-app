@@ -2,7 +2,7 @@ import { db, photoKey } from "./db.js";
 import { parseTemplate, parsePhotoBook, defaultLayout, MODEL_VER } from "./template.js";
 import { buildWorkbook, exportFileName } from "./export.js";
 
-const APP_VERSION = "0.8.6";
+const APP_VERSION = "0.8.7";
 const $app = document.getElementById("app");
 
 const S = {
@@ -315,6 +315,7 @@ function renderNoTemplate() {
 }
 
 // ---------- 화면: 프로젝트 (업무 메뉴) ----------
+const SCHEDULE = [["mid", "중간검수"], ["final", "최종검수"], ["ship", "출하(공장)"], ["eta", "ETA"]];
 async function renderProject(pid) {
   const p = await projectOf(pid);
   if (!p) return;
@@ -347,6 +348,11 @@ async function renderProject(pid) {
           <span class="menu-arrow">${I.chevron}</span>
         </a>
       </nav>
+      <div class="card form" style="margin-top:16px">
+        <div class="row-between"><span>프로젝트 일정</span></div>
+        ${SCHEDULE.map(([k, label]) => `<label class="field"><span>${label}</span>
+          <input type="date" data-sched="${k}" data-pid="${pid}" value="${esc(p.dates?.[k] || "")}"></label>`).join("")}
+      </div>
       <div class="card form" style="margin-top:16px">
         <div class="row-between"><span>프로젝트 상태</span><span class="chip ${p.status === "완료" ? "done" : ""}">${p.status === "완료" ? "완료" : "진행중"}</span></div>
         <button class="btn block" data-action="projstatus" data-pid="${pid}">${p.status === "완료" ? "진행중으로 되돌리기" : "프로젝트 완료"}</button>
@@ -1064,6 +1070,12 @@ document.addEventListener("change", async (e) => {
   if (t.dataset.change === "photo" && t.files?.[0]) {
     const o = t.closest(".sheet-overlay");
     await savePhoto(o.dataset.key, o.dataset.slot, t.files[0]);
+  } else if (t.dataset.sched) {
+    const ps = await getProjects();
+    const p = ps.find((x) => x.id === t.dataset.pid);
+    p.dates = { ...p.dates, [t.dataset.sched]: t.value };
+    await db.put("meta", ps, "projects");
+    toast("일정을 저장했습니다");
   } else if (t.dataset.change === "template" && t.files?.[0]) {
     await importTemplate(t.files[0]);
     route();
