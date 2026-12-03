@@ -1,8 +1,8 @@
 import { db, photoKey } from "./db.js";
 import { parseTemplate, parsePhotoBook, defaultLayout, MODEL_VER } from "./template.js";
-import { buildWorkbook, exportFileName } from "./export.js";
+import { buildWorkbook, buildIssueWorkbook, exportFileName } from "./export.js";
 
-const APP_VERSION = "0.8.8";
+const APP_VERSION = "0.9.0";
 const $app = document.getElementById("app");
 
 const S = {
@@ -12,12 +12,21 @@ const S = {
   rec: null,          // 현재 열린 점검 기록
   urls: [],           // 화면에 쓴 사진 ObjectURL (화면 바뀔 때 해제)
   equip: null,        // 앱 내장 '설비 Check 사진' 양식 { buf, model }
+  issue: null,        // 앱 내장 '지적 사항' 양식 { buf, model } (model은 빈 껍데기: 표 구조는 export.js에 고정)
   sel: null,          // 사진 여러 장 삭제: 선택한 칸 id (Set), null이면 선택 모드 아님
 };
-// 기록 종류별 양식: kind 'equip' = 설비 Check 사진, 없으면 포장 출하 Check List
+// 기록 종류: kind 'equip' = 설비 Check 사진, 'issue' = 지적 사항, 없으면 포장 출하 Check List
+const KIND = {
+  "": { name: "포장 출하 Check List", list: "list", new: "new", tab: "check" },
+  equip: { name: "설비 Check 사진", list: "elist", new: "enew", tab: "photo" },
+  issue: { name: "지적 사항", list: "ilist", new: "inew", tab: "issue" },
+};
+const K = (rec) => KIND[rec?.kind || ""];
 const isEquip = (rec) => rec?.kind === "equip";
-const M = (rec) => (isEquip(rec) ? S.equip?.model : S.model);
-const listHash = (rec) => `#/p/${rec.projectId}/${isEquip(rec) ? "elist" : "list"}`;
+const isIssue = (rec) => rec?.kind === "issue";
+const bookOf = (kind) => (kind ? S[kind] : S.model && { model: S.model });
+const M = (rec) => bookOf(rec?.kind || "")?.model;
+const listHash = (rec) => `#/p/${rec.projectId}/${K(rec).list}`;
 
 // ---------- 유틸 ----------
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -39,6 +48,7 @@ const I = {
   edit: '<svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
   clipboard: '<svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 11l2 2 4-4M9 17h6"/></svg>',
   chevron: '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>',
+  alert: '<svg viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg>',
 };
 
 function toast(msg) {
@@ -141,6 +151,12 @@ async function loadEquip() {
     S.equip = { buf, model: await parsePhotoBook(buf.slice(0)) };
   } catch (e) { console.error(e); }
 }
+async function loadIssue() {
+  try {
+    const res = await fetch("issue.xlsx");
+    if (res.ok) S.issue = { buf: await res.arrayBuffer(), model: { checklist: { items: [] }, photoSheets: [] } };
+  } catch (e) { console.error(e); }
+}
 async function importTemplate(file) {
   busy("양식 분석 중...");
   try {
@@ -228,11 +244,11 @@ async function route() {
   if (parts[0] === "settings") return renderSettings();
   if (parts[0] === "p" && parts[1] && !parts[2]) return renderProject(parts[1]); // 업무 메뉴는 양식 없이도 보여줌
   if (parts[0] === "r" && parts[1]) return renderRecord(parts[1], parts[2] || "check");
-  const kind = parts[2] === "elist" || parts[2] === "enew" ? "equip" : ""; // e* = 설비 Check 사진
-  if (!(kind ? S.equip : S.model)) return renderNoTemplate();
+  const kind = Object.keys(KIND).find((k) => [KIND[k].list, KIND[k].new].includes(parts[2])) ?? "";
+  if (!bookOf(kind)) return renderNoTemplate();
   if (parts[0] === "p" && parts[1]) {
-    if (parts[2] === "list" || parts[2] === "elist") return renderHome(parts[1], kind);
-    if (parts[2] === "new" || parts[2] === "enew") return renderNew(parts[1], kind);
+    if (parts[2] === KIND[kind].list) return renderHome(parts[1], kind);
+    if (parts[2] === KIND[kind].new) return renderNew(parts[1], kind);
     return renderProject(parts[1]);
   }
   location.replace("#/");
@@ -285,7 +301,7 @@ async function renderMain() {
       ${recent.length ? `
       <h3 class="main-h">최근 점검</h3>
       <div class="recent">${recent.map((r) => {
-        const s = M(r) && !isEquip(r) ? stats(r) : null;
+        const s = M(r) && !r.kind ? stats(r) : null;
         const pn = projects.find((p) => p.id === r.projectId)?.name;
         return `
         <a class="recent-item" href="#/r/${r.id}/check">
@@ -321,7 +337,8 @@ async function renderProject(pid) {
   const p = await projectOf(pid);
   if (!p) return;
   const open = (await projectRecs(pid)).filter((r) => r.status !== "완료");
-  const doing = open.filter((r) => !isEquip(r)).length, edoing = open.length - doing;
+  const n = (kind) => open.filter((r) => (r.kind || "") === kind).length;
+  const doing = n(""), edoing = n("equip"), idoing = n("issue");
   $app.innerHTML = `
     <header class="topbar">
       <a class="icon-btn" href="#/" aria-label="메인">${I.back}</a>
@@ -348,6 +365,15 @@ async function renderProject(pid) {
           ${edoing ? `<span class="menu-badge">${edoing}</span>` : ""}
           <span class="menu-arrow">${I.chevron}</span>
         </a>
+        <a class="menu-card" href="#/p/${pid}/ilist">
+          <span class="menu-icon">${I.alert}</span>
+          <span class="menu-text">
+            <strong>지적 사항</strong>
+            <small>항목 · 사진 · 문제점 · 개선방안 · 조치사진</small>
+          </span>
+          ${idoing ? `<span class="menu-badge">${idoing}</span>` : ""}
+          <span class="menu-arrow">${I.chevron}</span>
+        </a>
       </nav>
       <div class="card form" style="margin-top:16px">
         <div class="row-between"><span>프로젝트 일정</span></div>
@@ -371,7 +397,7 @@ async function renderHome(pid, kind) {
   $app.innerHTML = `
     <header class="topbar">
       <a class="icon-btn" href="#/p/${pid}" aria-label="뒤로">${I.back}</a>
-      <div class="title">${kind ? "설비 Check 사진" : "포장 출하 Check List"}<small>${esc(p.name)}</small></div>
+      <div class="title">${KIND[kind].name}<small>${esc(p.name)}</small></div>
       <a class="icon-btn" href="#/settings" aria-label="설정">${I.gear}</a>
     </header>
     <main class="pad list">
@@ -382,11 +408,12 @@ async function renderHome(pid, kind) {
             <span class="chip ${r.status === "완료" ? "done" : ""}">${esc(r.status)}</span>
           </div>
           <div class="muted">${esc(r.info.date)}${r.info.inspector ? " · " + esc(r.info.inspector) : ""}</div>
+          ${isIssue(r) ? `<div class="rec-stats"><span>지적 ${r.issues?.length || 0}건</span><span>개선방안 ${(r.issues || []).filter((x) => x.fix).length}건</span></div>` : `
           <div class="bar"><i style="width:${s.total ? (s.c1 / s.total) * 100 : p.total ? (p.n / p.total) * 100 : 0}%"></i></div>
           <div class="rec-stats">
             ${s.total ? `<span>1차 ${s.c1}/${s.total}</span><span>2차 ${s.c2}/${s.total}</span>` : ""}<span>사진 ${p.n}/${p.total}</span>
             ${s.ng ? `<span class="ng-badge">NG ${s.ng}</span>` : ""}
-          </div>
+          </div>`}
         </a>`).join("") : `
         <div class="empty">
           <div class="empty-icon">${I.sheet}</div>
@@ -394,34 +421,40 @@ async function renderHome(pid, kind) {
           <p>아래 <b>새 점검</b> 버튼으로 시작하세요.</p>
         </div>`}
     </main>
-    <a class="fab" href="#/p/${pid}/${kind ? "enew" : "new"}">${I.plus}<span>새 점검</span></a>`;
+    <a class="fab" href="#/p/${pid}/${KIND[kind].new}">${I.plus}<span>새 점검</span></a>`;
 }
 
 // ---------- 화면: 새 점검 ----------
-function infoFields(info) {
+function infoFields(info, kind) {
+  const issue = kind === "issue";
   return `
-    <label class="field"><span>장비명 <em>*</em></span>
+    <label class="field"><span>${issue ? "공장 / 장비명" : "장비명"} <em>*</em></span>
       <input name="equipment" data-info="equipment" value="${esc(info.equipment)}" placeholder="예: AOI 검사기 3호기" autocomplete="off"></label>
-    <label class="field"><span>담당자</span>
+    ${issue ? `
+    <label class="field"><span>장비 Maker</span>
+      <input name="maker" data-info="maker" value="${esc(info.maker)}" autocomplete="off"></label>
+    <label class="field"><span>Maker 담당자</span>
+      <input name="makerPerson" data-info="makerPerson" value="${esc(info.makerPerson)}" autocomplete="off"></label>` : ""}
+    <label class="field"><span>${issue ? "V-ONE Tech 담당부서 / Eng'r" : "담당자"}</span>
       <input name="inspector" data-info="inspector" value="${esc(info.inspector)}" autocomplete="off"></label>
-    <label class="field"><span>일자</span>
+    <label class="field"><span>${issue ? "심사일자" : "일자"}</span>
       <input type="date" name="date" data-info="date" value="${esc(info.date)}"></label>`;
 }
 
 async function renderNew(pid, kind) {
   if (!(await projectOf(pid))) return;
-  const model = kind ? S.equip.model : S.model;
+  const model = bookOf(kind).model;
   const inspector = (await db.get("meta", "lastInspector")) || "";
   const draft = { equipment: "", inspector, date: today() };
   $app.innerHTML = `
     <header class="topbar">
-      <a class="icon-btn" href="#/p/${pid}/${kind ? "elist" : "list"}" aria-label="뒤로">${I.back}</a>
-      <div class="title">새 점검<small>${kind ? "설비 Check 사진" : "포장 출하 Check List"}</small></div>
+      <a class="icon-btn" href="#/p/${pid}/${KIND[kind].list}" aria-label="뒤로">${I.back}</a>
+      <div class="title">새 점검<small>${KIND[kind].name}</small></div>
     </header>
     <main class="pad">
       <form class="card form" id="newForm">
-        ${infoFields(draft)}
-        <p class="muted small">사진 시트는 기본 1장(${esc(model.photoSheets[0]?.title || "")})으로 시작합니다. 점검 화면의 정보 탭에서 추가·삭제·이름 변경할 수 있습니다.</p>
+        ${infoFields(draft, kind)}
+        ${kind === "issue" ? "" : `<p class="muted small">사진 시트는 기본 1장(${esc(model.photoSheets[0]?.title || "")})으로 시작합니다. 점검 화면의 정보 탭에서 추가·삭제·이름 변경할 수 있습니다.</p>`}
         <button class="btn primary block" type="submit">점검 시작</button>
       </form>
     </main>`;
@@ -434,12 +467,13 @@ async function renderNew(pid, kind) {
     const rec = {
       id: uid(), projectId: pid, ...(kind && { kind }), createdAt: Date.now(), updatedAt: Date.now(), status: "진행중",
       sheets: ps ? [{ id: uid(), base: ps.name, name: ps.title }] : [],
-      info: { equipment, inspector: (f.get("inspector") || "").trim(), date: f.get("date") || today() },
-      answers: {},
+      info: { equipment, inspector: (f.get("inspector") || "").trim(), date: f.get("date") || today(),
+        ...(kind === "issue" && { maker: (f.get("maker") || "").trim(), makerPerson: (f.get("makerPerson") || "").trim() }) },
+      answers: {}, ...(kind === "issue" && { issues: [] }),
     };
     await db.put("records", rec);
     await db.put("meta", rec.info.inspector, "lastInspector");
-    location.hash = `#/r/${rec.id}/${kind ? "photo" : "check"}`;
+    location.hash = `#/r/${rec.id}/${KIND[kind].tab}`;
   });
 }
 
@@ -450,8 +484,9 @@ async function renderRecord(id, tab) {
   if (!M(rec)) return renderNoTemplate();
   if (S.rec?.id !== id) S.sheetId = null;
   S.rec = rec;
-  const tabs = [["check", "체크리스트"], ["photo", "사진"], ["info", "정보"]].filter(([k]) => !(isEquip(rec) && k === "check"));
-  if (isEquip(rec) && tab === "check") tab = "photo"; // 설비 사진은 체크리스트 없음
+  const tabs = isIssue(rec) ? [["issue", "지적 사항"], ["info", "정보"]]
+    : [["check", "체크리스트"], ["photo", "사진"], ["info", "정보"]].filter(([k]) => !(isEquip(rec) && k === "check"));
+  if (!tabs.some(([k]) => k === tab)) tab = K(rec).tab; // 설비 사진은 체크리스트 없음, 지적 사항은 자기 탭만
   $app.innerHTML = `
     <header class="topbar">
       <a class="icon-btn" href="${listHash(rec)}" aria-label="목록">${I.back}</a>
@@ -462,6 +497,7 @@ async function renderRecord(id, tab) {
     <nav class="tabs">${tabs.map(([k, t]) => `<a href="#/r/${id}/${k}" class="${k === tab ? "on" : ""}" data-tab="${k}">${t}</a>`).join("")}</nav>
     <main class="pad" id="tab"></main>`;
   if (tab === "photo") await renderPhotos();
+  else if (tab === "issue") await renderIssues();
   else if (tab === "info") renderInfo();
   else renderChecks();
   await refreshSummary();
@@ -470,6 +506,11 @@ async function renderRecord(id, tab) {
 async function refreshSummary() {
   const el = document.getElementById("summary");
   if (!el || !S.rec) return;
+  if (isIssue(S.rec)) {
+    const is = S.rec.issues || [];
+    el.innerHTML = `<span>지적 <b>${is.length}</b>건</span><span>개선방안 <b>${is.filter((x) => x.fix).length}</b>/${is.length}</span>`;
+    return;
+  }
   const s = stats(S.rec), p = await photoCount(S.rec);
   el.innerHTML = `
     ${s.total ? `<span>1차 <b>${s.c1}</b>/${s.total}</span><span>2차 <b>${s.c2}</b>/${s.total}</span>` : ""}
@@ -540,6 +581,87 @@ function updateItemDom(row) {
   const hasNg = a.c1 === "NG" || a.c2 === "NG";
   el.classList.toggle("has-ng", hasNg);
   if (hasNg) el.querySelector("details").open = true;
+}
+
+// ---------- 지적 사항 탭 ----------
+// rec.issues = [{id, item, symptom, cause, fix}] → 엑셀 1행씩 (사진·조치사진은 photos 저장소에)
+const IKINDS = [["photo", "사진"], ["fix", "조치사진"]];
+const issueKey = (recId, iid, k) => photoKey(recId, "issue", `${iid}-${k}`);
+const findIssue = (iid) => (S.rec.issues ||= []).find((x) => x.id === iid);
+const issueThumb = (photo, label) => `<div class="slot-img" style="aspect-ratio:1">${photo ? `<img src="${objUrl(photo.thumb || photo.blob)}" alt="">` : `<span class="muted small">${label}</span>`}</div>`;
+
+async function renderIssues(keepScroll) {
+  const y = window.scrollY;
+  const list = (S.rec.issues ||= []);
+  const cards = await Promise.all(list.map(async (it, i) => {
+    const [a, b] = await Promise.all(IKINDS.map(([k]) => db.get("photos", issueKey(S.rec.id, it.id, k))));
+    return `
+    <button type="button" class="card issue-card" data-action="issue" data-iid="${esc(it.id)}">
+      <div class="issue-top"><span class="no">${i + 1}</span><strong data-iv="${esc(it.id)}-item">${esc(it.item || "(항목 없음)")}</strong></div>
+      <div class="issue-body">
+        ${issueThumb(a, "사진")}
+        <div class="issue-text">
+          <small>현상</small><p data-iv="${esc(it.id)}-symptom">${esc(it.symptom || "-")}</p>
+          <small>개선방안</small><p data-iv="${esc(it.id)}-fix">${esc(it.fix || "-")}</p>
+        </div>
+        ${issueThumb(b, "조치사진")}
+      </div>
+    </button>`;
+  }));
+  document.getElementById("tab").innerHTML = `
+    <p class="hint">행을 눌러 항목·사진·문제점(현상, 원인)·개선방안·조치사진을 입력하세요. 엑셀 지적사항 표에 한 행씩 들어갑니다.</p>
+    ${cards.join("") || `<div class="empty"><p>아직 지적 사항이 없습니다.</p></div>`}
+    <button type="button" class="btn block dashed" data-action="addissue">${I.plus}<span>지적 사항 추가</span></button>`;
+  if (keepScroll) window.scrollTo(0, y);
+}
+
+async function openIssue(iid) {
+  const it = findIssue(iid);
+  if (!it) return;
+  const no = S.rec.issues.indexOf(it) + 1;
+  const photos = await Promise.all(IKINDS.map(([k]) => db.get("photos", issueKey(S.rec.id, iid, k))));
+  const txt = (f, label, rows) => `<label class="field"><span>${label}</span>
+      ${rows ? `<textarea rows="${rows}" data-issue="${esc(iid)}" data-f="${f}">${esc(it[f])}</textarea>`
+        : `<input data-issue="${esc(iid)}" data-f="${f}" value="${esc(it[f])}" autocomplete="off" enterkeyhint="done">`}</label>`;
+  const pic = ([k, label], photo) => `<div class="field"><span>${label}</span>
+      ${photo ? `<div class="preview" style="aspect-ratio:1"><img src="${objUrl(photo.blob)}" alt=""></div>` : ""}
+      <div class="issue-pic-btns">
+        <label class="btn ${photo ? "" : "primary"}">${I.camera}<span>${photo ? "다시 촬영" : "촬영"}</span>
+          <input type="file" accept="image/*" capture="environment" data-change="iphoto" data-iid="${esc(iid)}" data-ik="${k}" hidden></label>
+        <label class="btn">${I.image}<span>갤러리</span>
+          <input type="file" accept="image/*" data-change="iphoto" data-iid="${esc(iid)}" data-ik="${k}" hidden></label>
+        ${photo ? `<button type="button" class="btn danger" data-action="delipic" data-iid="${esc(iid)}" data-ik="${k}" aria-label="${label} 삭제">${I.trash}</button>` : ""}
+      </div></div>`;
+  sheet(`
+    <div class="sheet-head"><strong>지적 사항 ${no}</strong><small>엑셀 ${10 + no}행 · 사진은 칸 크기에 맞게 가운데 기준으로 잘려 들어갑니다</small></div>
+    <div class="form issue-form">
+      ${txt("item", "항목")}
+      ${pic(IKINDS[0], photos[0])}
+      ${txt("symptom", "문제점 - 현상", 2)}
+      ${txt("cause", "문제점 - 원인", 2)}
+      ${txt("fix", "개선방안", 3)}
+      ${pic(IKINDS[1], photos[1])}
+    </div>
+    <div class="sheet-actions" style="margin-top:12px">
+      <button class="btn primary" data-action="close">완료</button>
+      <button class="btn danger" data-action="delissue" data-iid="${esc(iid)}">${I.trash}<span>이 지적 사항 삭제</span></button>
+    </div>`);
+}
+
+async function saveIssuePhoto(iid, k, file) {
+  busy("사진 저장 중...");
+  try {
+    const full = await resizeImage(file, 1600, 0.85);
+    const thumb = await resizeImage(full.blob, 480, 0.75);
+    await db.put("photos", { blob: full.blob, thumb: thumb.blob, w: full.w, h: full.h, ts: Date.now() }, issueKey(S.rec.id, iid, k));
+    S.rec.updatedAt = Date.now();
+    await db.put("records", S.rec);
+    await renderIssues(true);
+    await openIssue(iid);
+    toast("사진을 저장했습니다");
+  } catch (e) {
+    alertBox("사진을 저장하지 못했습니다.\n" + e.message);
+  } finally { busy(); }
 }
 
 // ---------- 사진 탭 ----------
@@ -703,7 +825,7 @@ async function savePhoto(key, slotId, file) {
 function renderInfo() {
   const r = S.rec;
   document.getElementById("tab").innerHTML = `
-    <div class="card form">${infoFields(r.info)}</div>
+    <div class="card form">${infoFields(r.info, r.kind)}</div>
     ${M(r).photoSheets.length ? `
     <div class="card form">
       <h3>사진 시트</h3>
@@ -734,11 +856,14 @@ async function doExport() {
   sheetsOf(rec); // 예전 기록이면 사진 시트 목록을 먼저 만듦 (아래 exportedAt 저장 때 함께 저장)
   busy("엑셀 만드는 중...");
   try {
-    const buf = await buildWorkbook(
-      (isEquip(rec) ? S.equip.buf : S.templateBuf).slice(0), M(rec), rec,
-      async (sheetName, slotId) => (await db.get("photos", photoKey(rec.id, sheetName, slotId)))?.blob,
-      (p) => busy(`사진 넣는 중... ${Math.round(p * 100)}%`),
-    );
+    const progress = (p) => busy(`사진 넣는 중... ${Math.round(p * 100)}%`);
+    const buf = isIssue(rec)
+      ? await buildIssueWorkbook(S.issue.buf.slice(0), rec, async (iid, k) => (await db.get("photos", issueKey(rec.id, iid, k)))?.blob, progress)
+      : await buildWorkbook(
+        (isEquip(rec) ? S.equip.buf : S.templateBuf).slice(0), M(rec), rec,
+        async (sheetName, slotId) => (await db.get("photos", photoKey(rec.id, sheetName, slotId)))?.blob,
+        progress,
+      );
     const name = exportFileName(rec);
     const file = new File([buf], name, { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
     rec.exportedAt = Date.now();
@@ -921,6 +1046,30 @@ document.addEventListener("click", async (e) => {
     toast("기본 배치로 되돌렸습니다");
   } else if (act === "close") {
     closeSheet();
+  } else if (act === "issue") {
+    openIssue(t.dataset.iid);
+  } else if (act === "addissue") {
+    const it = { id: uid(), item: "", symptom: "", cause: "", fix: "" };
+    (S.rec.issues ||= []).push(it);
+    saveSoon();
+    await renderIssues(true);
+    refreshSummary();
+    openIssue(it.id);
+  } else if (act === "delissue") {
+    const it = findIssue(t.dataset.iid);
+    if (!await confirmBox(`'${it.item || "(항목 없음)"}' 지적 사항을 삭제할까요?\n사진과 조치사진도 함께 지워집니다.`)) return;
+    S.rec.issues.splice(S.rec.issues.indexOf(it), 1);
+    for (const [k] of IKINDS) await db.del("photos", issueKey(S.rec.id, it.id, k));
+    saveSoon();
+    closeSheet();
+    await renderIssues(true);
+    refreshSummary();
+    toast("삭제했습니다");
+  } else if (act === "delipic") {
+    if (!await confirmBox("이 사진을 삭제할까요?")) return;
+    await db.del("photos", issueKey(S.rec.id, t.dataset.iid, t.dataset.ik));
+    await renderIssues(true);
+    openIssue(t.dataset.iid);
   } else if (act === "togglefit") {
     const full = t.classList.toggle("full");
     t.nextElementSibling.textContent = full ? "원본 전체 보기입니다. 누르면 엑셀에 들어가는 영역으로 돌아갑니다." : "엑셀에 들어가는 영역입니다. 누르면 원본 전체를 봅니다.";
@@ -1053,6 +1202,13 @@ document.addEventListener("input", (e) => {
     const dot = t.closest("details")?.querySelector("summary");
     const a = S.rec.answers[t.dataset.row] || {};
     if (dot) dot.innerHTML = `조치/특이사항 · 비고${a.action || a.note ? " <i class='dot'></i>" : ""}`;
+  } else if (t.dataset.issue && S.rec) {
+    const it = findIssue(t.dataset.issue);
+    it[t.dataset.f] = t.value;
+    saveSoon();
+    const v = document.querySelector(`[data-iv="${CSS.escape(it.id + "-" + t.dataset.f)}"]`);
+    if (v) v.textContent = t.value.trim() || (t.dataset.f === "item" ? "(항목 없음)" : "-");
+    if (t.dataset.f === "fix") refreshSummary();
   } else if (t.dataset.sheetname && S.rec) {
     const sh = sheetsOf(S.rec).find((s) => s.id === t.dataset.sheetname);
     if (t.value.trim()) { sh.name = t.value.trim(); saveSoon(); } // 비우는 중엔 이전 이름 유지
@@ -1063,7 +1219,7 @@ document.addEventListener("input", (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && (e.target.dataset.caption || e.target.dataset.sectitle || e.target.dataset.sheetname)) e.target.blur(); // 휴대폰 '완료' 키로 키보드 닫기
+  if (e.key === "Enter" && e.target.tagName === "INPUT" && (e.target.dataset.issue || e.target.dataset.caption || e.target.dataset.sectitle || e.target.dataset.sheetname)) e.target.blur(); // 휴대폰 '완료' 키로 키보드 닫기
 });
 
 document.addEventListener("change", async (e) => {
@@ -1071,6 +1227,8 @@ document.addEventListener("change", async (e) => {
   if (t.dataset.change === "photo" && t.files?.[0]) {
     const o = t.closest(".sheet-overlay");
     await savePhoto(o.dataset.key, o.dataset.slot, t.files[0]);
+  } else if (t.dataset.change === "iphoto" && t.files?.[0]) {
+    await saveIssuePhoto(t.dataset.iid, t.dataset.ik, t.files[0]);
   } else if (t.dataset.sched) {
     const ps = await getProjects();
     const p = ps.find((x) => x.id === t.dataset.pid);
@@ -1099,6 +1257,7 @@ async function init() {
   navigator.storage?.persist?.().catch(() => {});
   try { await loadTemplate(); } catch (e) { console.error(e); }
   await loadEquip();
+  await loadIssue();
   window.addEventListener("hashchange", route);
   route();
 }

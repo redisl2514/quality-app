@@ -222,6 +222,43 @@ export async function buildWorkbook(templateBuf, model, rec, getPhoto, onProgres
   return wb.xlsx.writeBuffer();
 }
 
+/**
+ * 지적 사항: 양식 11행을 본보기로 지적 사항 수만큼 행을 만들어 채움 (양식의 12행 이후 빈 행은 지움)
+ * @param getPhoto (issueId, "photo"|"fix") => Promise<Blob|undefined>
+ */
+export async function buildIssueWorkbook(templateBuf, rec, getPhoto, onProgress) {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(templateBuf);
+  const ws = wb.worksheets[0];
+  const i = rec.info, d = (i.date || "").replace(/-/g, ".");
+  ws.getCell("C4").value = `■ 공장 / 장비명: ${i.equipment || ""}`;
+  ws.getCell("C5").value = `■ 장비 Maker: ${i.maker || ""}`;
+  ws.getCell("C6").value = `■ 심사일자: ${d}`;
+  ws.getCell("C7").value = `■ Maker 담당자: ${i.makerPerson || ""}`;
+  ws.getCell("C8").value = `■ V-ONE Tech 담당부서 / Eng'r: ${i.inspector || ""}`;
+
+  const list = rec.issues || [];
+  const n = Math.max(1, list.length);
+  // 한 번에 여러 행을 지우면 ExcelJS 4.4가 아무것도 지우지 않아서 한 행씩 지움
+  for (let r = ws.rowCount; r >= 12; r--) ws.spliceRows(r, 1);
+  if (n > 1) ws.duplicateRow(11, n - 1, true);
+  for (let k = 0; k < n; k++) {
+    const r = 11 + k, it = list[k];
+    ws.getCell(r, 3).value = k + 1;
+    ws.getCell(r, 4).value = it?.item || null;
+    ws.getCell(r, 6).value = `- 현상 : ${it?.symptom || ""}\n- 원인 : ${it?.cause || ""}`;
+    ws.getCell(r, 7).value = it?.fix || null;
+    ws.getCell(r, 9).value = null;
+    if (!it) continue;
+    for (const [col, kind] of [[5, "photo"], [8, "fix"]]) {
+      const blob = await getPhoto(it.id, kind);
+      if (blob) await placePhoto(wb, ws, { top: r, left: col, bottom: r, right: col }, blob);
+    }
+    onProgress?.((k + 1) / n);
+  }
+  return wb.xlsx.writeBuffer();
+}
+
 // 엑셀 시트 이름: 양식 이름의 괄호 안을 바꿈 (사진유첨(AOI_장비) → 사진유첨(1호기)). 엑셀 금지 문자·31자 제한 처리
 export function sheetName(ps, name) {
   const n = (name || ps.title).replace(/[\\/?*[\]:]/g, "_").trim();
@@ -236,5 +273,5 @@ function uniqueName(name, used) {
 
 export function exportFileName(rec) {
   const clean = (s) => (s || "").replace(/[\\/:*?"<>|]/g, "_").trim();
-  return `${rec.kind === "equip" ? "설비사진" : "포장점검"}_${clean(rec.info.equipment) || "미입력"}_${clean(rec.info.date)}.xlsx`;
+  return `${{ equip: "설비사진", issue: "지적사항" }[rec.kind] || "포장점검"}_${clean(rec.info.equipment) || "미입력"}_${clean(rec.info.date)}.xlsx`;
 }

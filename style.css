@@ -110,11 +110,11 @@ h2, h3 { margin: 0; }
 .field { display: grid; gap: 6px; }
 .field > span { font-size: 13px; font-weight: 600; color: var(--muted); }
 .field em { color: var(--ng); font-style: normal; }
-.field input, .memo textarea, .memo input {
+.field input, .field textarea, .memo textarea, .memo input {
   width: 100%; min-height: 46px; padding: 10px 12px;
   border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
 }
-.field input:focus, .memo textarea:focus, .memo input:focus { outline: 2px solid var(--primary); outline-offset: -1px; background: var(--surface); }
+.field input:focus, .field textarea:focus, .memo textarea:focus, .memo input:focus { outline: 2px solid var(--primary); outline-offset: -1px; background: var(--surface); }
 .radios { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
 .radio { position: relative; }
 .radio input { position: absolute; opacity: 0; }
@@ -154,7 +154,7 @@ h2, h3 { margin: 0; }
 .item { padding: 12px; margin-bottom: 8px; }
 .item.has-ng { border-color: var(--ng); box-shadow: inset 3px 0 0 var(--ng); }
 .item-text { display: flex; gap: 10px; }
-.item-text .no {
+.item-text .no, .issue-top .no {
   flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
   background: var(--bg); font-size: 12px; font-weight: 700; color: var(--muted);
 }
@@ -349,3 +349,17 @@ body.on-main { background: #f4f7fb; }
 .sel-actions { display: flex; gap: 8px; width: 100%; }
 .sel-actions .btn { flex: 1; padding: 0 6px; gap: 4px; white-space: nowrap; }
 .sel-actions [data-action=selcancel] { flex: none; padding: 0 12px; }
+
+/* 지적 사항 */
+.field textarea { resize: vertical; color: var(--text); }
+.issue-card { display: block; width: 100%; text-align: left; margin-bottom: 10px; }
+.issue-top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.issue-body { display: grid; grid-template-columns: 72px 1fr 72px; gap: 10px; align-items: start; }
+.issue-body .slot-img { border: 1px solid var(--line); border-radius: 8px; text-align: center; }
+.issue-text { min-width: 0; font-size: 13px; }
+.issue-text small { color: var(--muted); font-size: 11.5px; }
+.issue-text p { margin: 0 0 4px; white-space: pre-wrap; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.issue-form { display: grid; gap: 12px; }
+.issue-pic-btns { display: flex; gap: 8px; }
+.issue-pic-btns .btn { flex: 1; }
+.issue-pic-btns .btn.danger { flex: none; }
