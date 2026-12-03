@@ -2,7 +2,7 @@ import { db, photoKey } from "./db.js";
 import { parseTemplate, parsePhotoBook, defaultLayout, MODEL_VER } from "./template.js";
 import { buildWorkbook, exportFileName } from "./export.js";
 
-const APP_VERSION = "0.8.7";
+const APP_VERSION = "0.8.8";
 const $app = document.getElementById("app");
 
 const S = {
@@ -286,10 +286,11 @@ async function renderMain() {
       <h3 class="main-h">최근 점검</h3>
       <div class="recent">${recent.map((r) => {
         const s = M(r) && !isEquip(r) ? stats(r) : null;
+        const pn = projects.find((p) => p.id === r.projectId)?.name;
         return `
         <a class="recent-item" href="#/r/${r.id}/check">
           <span class="dot ${r.status === "완료" ? "done" : ""}"></span>
-          <span class="recent-text"><strong>${esc(r.info.equipment || "(장비명 없음)")}</strong>
+          <span class="recent-text"><strong>${esc((pn ? pn + "_" : "") + (r.info.equipment || "(장비명 없음)"))}</strong>
             <small>${esc(r.info.date)}${s ? ` · 1차 ${s.c1}/${s.total}` : ""}${s?.ng ? ` · <em>NG ${s.ng}</em>` : ""}</small></span>
           <span class="menu-arrow">${I.chevron}</span>
         </a>`;
