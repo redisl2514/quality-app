@@ -2,7 +2,7 @@ import { db, photoKey } from "./db.js";
 import { parseTemplate, parsePhotoBook, defaultLayout, MODEL_VER } from "./template.js";
 import { buildWorkbook, buildIssueWorkbook, exportFileName } from "./export.js";
 
-const APP_VERSION = "0.9.5";
+const APP_VERSION = "0.9.6";
 const $app = document.getElementById("app");
 
 const S = {
@@ -392,6 +392,7 @@ async function renderProject(pid) {
   if (!p) return;
   const open = (await projectRecs(pid)).filter((r) => r.status !== "완료");
   const n = (kind) => open.filter((r) => (r.kind || "") === kind).length;
+  const fold = localStorage.planFold === "1"; // Master Plan 카드 접힘 (모든 프로젝트 공통)
   const doing = n(""), edoing = n("equip"), idoing = n("issue");
   $app.innerHTML = `
     <header class="topbar">
@@ -437,15 +438,16 @@ async function renderProject(pid) {
             : `<div>${v || '<span class="muted">미정</span>'}</div>`}</div>`; }).join("")}
       </div>
       <div class="card form" style="margin-top:16px">
-        <div class="row-between"><span>프로젝트 진척 현황 <small class="muted">오늘 ${today().replaceAll("-", ".")}</small></span>
-          ${p.tasks?.length ? `<button type="button" class="btn sm" data-action="edittasks" data-pid="${pid}">${S.taskEdit === pid ? "완료" : "수정"}</button>` : ""}</div>
-        ${[...(p.tasks || [])].sort(byDate).map((t) => { const pct = taskPct(t); return `<div class="field">
+        <div class="row-between"><span>프로젝트 Master Plan<small class="muted plan-sub">오늘 ${today().replaceAll("-", ".")}${fold ? ` · ${p.tasks?.length || 0}개 항목` : ""}</small></span>
+          <span class="task-pct">${p.tasks?.length && !fold ? `<button type="button" class="btn sm" data-action="edittasks" data-pid="${pid}">${S.taskEdit === pid ? "완료" : "수정"}</button>` : ""}
+          <button type="button" class="btn sm ghost" data-action="foldplan" data-pid="${pid}" aria-expanded="${!fold}">${fold ? "보여주기" : "줄이기"}</button></span></div>
+        ${fold ? "" : `${[...(p.tasks || [])].sort(byDate).map((t) => { const pct = taskPct(t); return `<div class="field">
           <div class="row-between"><span>${esc(t.name)}</span>
             <span class="task-pct"><b>${pct === null ? "기간 입력" : pct + "%"}</b>${S.taskEdit === pid ? `<button class="icon-btn" data-action="deltask" data-pid="${pid}" data-tid="${t.id}" aria-label="${esc(t.name)} 삭제">${I.trash}</button>` : ""}</span></div>
           ${S.taskEdit === pid ? `<button type="button" class="btn block range-btn" data-action="pickrange" data-pid="${pid}" data-tid="${t.id}">${t.start ? fmtRange(t.start, t.end) : "기간 선택"}</button>`
             : `<div class="muted">${t.start ? fmtRange(t.start, t.end) : "기간 없음"}</div>`}
           <div class="bar"><i style="width:${pct || 0}%"></i></div></div>`; }).join("")}
-        <button type="button" class="btn block dashed" data-action="addtask" data-pid="${pid}">${I.plus}<span>진척 항목 추가</span></button>
+        <button type="button" class="btn block dashed" data-action="addtask" data-pid="${pid}">${I.plus}<span>진척 항목 추가</span></button>`}
       </div>
       <div class="card form" style="margin-top:16px">
         <div class="row-between"><span>프로젝트 상태</span><span class="chip ${p.status === "완료" ? "done" : ""}">${p.status === "완료" ? "완료" : "진행중"}</span></div>
@@ -1206,6 +1208,9 @@ document.addEventListener("click", async (e) => {
     await db.put("meta", ps, "projects");
     renderProject(p.id);
     toast(p.status === "완료" ? "프로젝트를 완료로 표시했습니다" : "진행중으로 되돌렸습니다");
+  } else if (act === "foldplan") {
+    localStorage.planFold = localStorage.planFold === "1" ? "0" : "1";
+    renderProject(t.dataset.pid);
   } else if (act === "edittasks") {
     S.taskEdit = S.taskEdit === t.dataset.pid ? null : t.dataset.pid;
     renderProject(t.dataset.pid);

@@ -373,3 +373,4 @@ body.on-main { background: #f4f7fb; }
 .cal button.now { font-weight: 800; color: var(--primary); }
 .cal button.in { background: color-mix(in srgb, var(--primary) 15%, transparent); }
 .cal button.on { background: var(--primary); color: var(--primary-ink); }
+.plan-sub { display: block; font-weight: 400; }
