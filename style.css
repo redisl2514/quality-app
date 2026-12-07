@@ -363,3 +363,6 @@ body.on-main { background: #f4f7fb; }
 .issue-pic-btns { display: flex; gap: 8px; }
 .issue-pic-btns .btn { flex: 1; }
 .issue-pic-btns .btn.danger { flex: none; }
+.date-range { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: center; }
+.date-range input { min-width: 0; }
+.task-pct { display: flex; align-items: center; gap: 2px; }

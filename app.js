@@ -2,7 +2,7 @@ import { db, photoKey } from "./db.js";
 import { parseTemplate, parsePhotoBook, defaultLayout, MODEL_VER } from "./template.js";
 import { buildWorkbook, buildIssueWorkbook, exportFileName } from "./export.js";
 
-const APP_VERSION = "0.9.1";
+const APP_VERSION = "0.9.2";
 const $app = document.getElementById("app");
 
 const S = {
@@ -332,7 +332,14 @@ function renderNoTemplate() {
 }
 
 // ---------- 화면: 프로젝트 (업무 메뉴) ----------
-const SCHEDULE = [["mid", "중간검수"], ["final", "최종검수"], ["ship", "출하(공장)"], ["eta", "ETA"]];
+const SCHEDULE = [["mid", "중간검수", 1], ["final", "최종검수", 1], ["ship", "출하(공장)"], ["eta", "ETA"]]; // 1 = 기간(시작~끝, 끝은 {키}End)
+// 진척률: 오늘이 기간의 며칠째인지 (시작일 전 0%, 종료일부터 100%)
+function taskPct(t) {
+  if (!t.start || !t.end || t.end < t.start) return null;
+  const d = (a, b) => (Date.parse(b) - Date.parse(a)) / 86400000;
+  return Math.round(Math.min(1, Math.max(0, d(t.start, today()) / d(t.start, t.end) || (today() >= t.end ? 1 : 0))) * 100);
+}
+console.assert(taskPct({ start: "2000-01-01", end: "2000-01-11" }) === 100 && taskPct({ start: "2999-01-01", end: "2999-01-02" }) === 0 && taskPct({ start: "2000-01-01" }) === null);
 async function renderProject(pid) {
   const p = await projectOf(pid);
   if (!p) return;
@@ -377,8 +384,21 @@ async function renderProject(pid) {
       </nav>
       <div class="card form" style="margin-top:16px">
         <div class="row-between"><span>프로젝트 일정</span></div>
-        ${SCHEDULE.map(([k, label]) => `<label class="field"><span>${label}</span>
-          <input type="date" data-sched="${k}" data-pid="${pid}" value="${esc(p.dates?.[k] || "")}"></label>`).join("")}
+        ${SCHEDULE.map(([k, label, range]) => `<div class="field"><span>${label}</span>${range ? `<div class="date-range">
+          <input type="date" data-sched="${k}" data-pid="${pid}" value="${esc(p.dates?.[k] || "")}" aria-label="${label} 시작"><span>~</span>
+          <input type="date" data-sched="${k}End" data-pid="${pid}" value="${esc(p.dates?.[k + "End"] || "")}" aria-label="${label} 종료"></div>` : `
+          <input type="date" data-sched="${k}" data-pid="${pid}" value="${esc(p.dates?.[k] || "")}" aria-label="${label}">`}</div>`).join("")}
+      </div>
+      <div class="card form" style="margin-top:16px">
+        <div class="row-between"><span>프로젝트 진척 현황</span><span class="muted">오늘 ${today()}</span></div>
+        ${(p.tasks || []).map((t) => { const pct = taskPct(t); return `<div class="field">
+          <div class="row-between"><span>${esc(t.name)}</span>
+            <span class="task-pct"><b>${pct === null ? "기간 입력" : pct + "%"}</b><button class="icon-btn" data-action="deltask" data-pid="${pid}" data-tid="${t.id}" aria-label="${esc(t.name)} 삭제">${I.trash}</button></span></div>
+          <div class="date-range">
+            <input type="date" data-task="${t.id}" data-f="start" data-pid="${pid}" value="${esc(t.start || "")}" aria-label="${esc(t.name)} 시작"><span>~</span>
+            <input type="date" data-task="${t.id}" data-f="end" data-pid="${pid}" value="${esc(t.end || "")}" aria-label="${esc(t.name)} 종료"></div>
+          <div class="bar"><i style="width:${pct || 0}%"></i></div></div>`; }).join("")}
+        <button type="button" class="btn block dashed" data-action="addtask" data-pid="${pid}">${I.plus}<span>진척 항목 추가</span></button>
       </div>
       <div class="card form" style="margin-top:16px">
         <div class="row-between"><span>프로젝트 상태</span><span class="chip ${p.status === "완료" ? "done" : ""}">${p.status === "완료" ? "완료" : "진행중"}</span></div>
@@ -1139,6 +1159,21 @@ document.addEventListener("click", async (e) => {
     await db.put("meta", ps, "projects");
     renderProject(p.id);
     toast(p.status === "완료" ? "프로젝트를 완료로 표시했습니다" : "진행중으로 되돌렸습니다");
+  } else if (act === "addtask" || act === "deltask") {
+    const ps = await getProjects();
+    const p = ps.find((x) => x.id === t.dataset.pid);
+    p.tasks ||= [];
+    if (act === "addtask") {
+      const name = await ask("진척 항목 이름 (예: 설계, 기구, 전장, 비전)", "");
+      if (!name) return;
+      p.tasks.push({ id: uid(), name, start: "", end: "" });
+    } else {
+      const tk = p.tasks.find((x) => x.id === t.dataset.tid);
+      if (!await confirmBox(`'${tk.name}' 항목을 삭제할까요?`)) return;
+      p.tasks.splice(p.tasks.indexOf(tk), 1);
+    }
+    await db.put("meta", ps, "projects");
+    renderProject(p.id);
   } else if (act === "renameproj") {
     const ps = await getProjects();
     const p = ps.find((x) => x.id === t.dataset.pid);
@@ -1229,6 +1264,12 @@ document.addEventListener("change", async (e) => {
     p.dates = { ...p.dates, [t.dataset.sched]: t.value };
     await db.put("meta", ps, "projects");
     toast("일정을 저장했습니다");
+  } else if (t.dataset.task) {
+    const ps = await getProjects();
+    const p = ps.find((x) => x.id === t.dataset.pid);
+    p.tasks.find((x) => x.id === t.dataset.task)[t.dataset.f] = t.value;
+    await db.put("meta", ps, "projects");
+    renderProject(p.id);
   } else if (t.dataset.change === "template" && t.files?.[0]) {
     await importTemplate(t.files[0]);
     route();
