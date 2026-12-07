@@ -2,7 +2,7 @@ import { db, photoKey } from "./db.js";
 import { parseTemplate, parsePhotoBook, defaultLayout, MODEL_VER } from "./template.js";
 import { buildWorkbook, buildIssueWorkbook, exportFileName } from "./export.js";
 
-const APP_VERSION = "0.9.2";
+const APP_VERSION = "0.9.4";
 const $app = document.getElementById("app");
 
 const S = {
@@ -103,6 +103,50 @@ function dialog(msg, { input = false, cancel = "취소", value = "" } = {}) {
     (f.v || f.querySelector("[type=submit]")).focus();
   });
 }
+// 기간 달력: 첫 번째 누름 = 시작, 두 번째 = 종료. 확인하면 [시작, 종료], 취소하면 null
+function pickRange(title, start = "", end = "", single = false) { // single: 하루만 고름
+  return new Promise((resolve) => {
+    const pad = (n) => String(n).padStart(2, "0");
+    let s = start, e = end, [y, m] = (start || today()).split("-").map(Number);
+    const o = document.createElement("div");
+    o.className = "sheet-overlay";
+    const draw = () => {
+      const first = new Date(y, m - 1, 1).getDay(), days = new Date(y, m, 0).getDate();
+      const cells = Array(first).fill("<span></span>");
+      for (let d = 1; d <= days; d++) {
+        const iso = `${y}-${pad(m)}-${pad(d)}`;
+        const cls = [iso === s || iso === e ? "on" : s && e && iso > s && iso < e ? "in" : "", iso === today() ? "now" : ""].join(" ");
+        cells.push(`<button type="button" class="${cls}" data-d="${iso}">${d}</button>`);
+      }
+      o.innerHTML = `<div class="sheet" role="dialog">
+        <div class="sheet-head"><strong>${esc(title)}</strong><small>${s ? fmtRange(s, e || s) : single ? "날짜를 누르세요" : "시작일을 누르세요"}${s && !e && !single ? " · 종료일을 누르세요" : ""}</small></div>
+        <div class="cal-head"><button type="button" class="icon-btn" data-m="-1" aria-label="이전 달">${I.back}</button>
+          <strong>${y}.${pad(m)}</strong><button type="button" class="icon-btn cal-next" data-m="1" aria-label="다음 달">${I.back}</button></div>
+        <div class="cal">${[..."일월화수목금토"].map((w) => `<b>${w}</b>`).join("")}${cells.join("")}</div>
+        <div class="sheet-actions"><button type="button" class="btn primary" data-ok ${s ? "" : "disabled"}>확인</button>
+        <button type="button" class="btn ghost" data-cancel>취소</button></div></div>`;
+    };
+    const done = (v) => { o.remove(); resolve(v); };
+    o.addEventListener("click", (ev) => {
+      const b = ev.target.closest("button");
+      if (ev.target === o || b?.hasAttribute("data-cancel")) return done(null);
+      if (!b) return;
+      if (b.hasAttribute("data-ok")) return done([s, e || s]); // 하루만 고르면 시작=종료
+      if (b.dataset.m) { m += +b.dataset.m; if (m < 1) { m = 12; y--; } else if (m > 12) { m = 1; y++; } }
+      else if (b.dataset.d) { const d = b.dataset.d; if (single || !s || e || d < s) { s = d; e = ""; } else e = d; }
+      draw();
+    });
+    draw();
+    document.body.appendChild(o);
+  });
+}
+// 2026.12.07 ~ 15 처럼 같은 달이면 일만, 같은 해면 월.일만 표시
+function fmtRange(s, e) {
+  const a = s.replaceAll("-", "."), b = e.replaceAll("-", ".");
+  if (!e || s === e) return a;
+  return `${a} ~ ${b.slice(s.slice(0, 7) === e.slice(0, 7) ? 8 : s.slice(0, 4) === e.slice(0, 4) ? 5 : 0)}`;
+}
+console.assert(fmtRange("2026-12-07", "2026-12-15") === "2026.12.07 ~ 15" && fmtRange("2026-12-07", "2027-01-05") === "2026.12.07 ~ 2027.01.05" && fmtRange("2026-11-07", "2026-12-05") === "2026.11.07 ~ 12.05");
 const ask = (title, value) => dialog(title, { input: true, value });
 const confirmBox = (msg) => dialog(msg);
 const alertBox = (msg) => dialog(msg, { cancel: "" });
@@ -383,20 +427,20 @@ async function renderProject(pid) {
         </a>
       </nav>
       <div class="card form" style="margin-top:16px">
-        <div class="row-between"><span>프로젝트 일정</span></div>
-        ${SCHEDULE.map(([k, label, range]) => `<div class="field"><span>${label}</span>${range ? `<div class="date-range">
-          <input type="date" data-sched="${k}" data-pid="${pid}" value="${esc(p.dates?.[k] || "")}" aria-label="${label} 시작"><span>~</span>
-          <input type="date" data-sched="${k}End" data-pid="${pid}" value="${esc(p.dates?.[k + "End"] || "")}" aria-label="${label} 종료"></div>` : `
-          <input type="date" data-sched="${k}" data-pid="${pid}" value="${esc(p.dates?.[k] || "")}" aria-label="${label}">`}</div>`).join("")}
+        <div class="row-between"><span>프로젝트 일정</span>
+          <button type="button" class="btn sm" data-action="editsched" data-pid="${pid}">${S.schedEdit === pid ? "완료" : "수정"}</button></div>
+        ${SCHEDULE.map(([k, label, range]) => { const v = p.dates?.[k] ? fmtRange(p.dates[k], range ? p.dates[k + "End"] || p.dates[k] : "") : ""; return `<div class="field"><span>${label}</span>
+          ${S.schedEdit === pid ? `<button type="button" class="btn block range-btn" data-action="pickrange" data-pid="${pid}" data-sk="${k}">${v || (range ? "기간 선택" : "날짜 선택")}</button>`
+            : `<div>${v || '<span class="muted">미정</span>'}</div>`}</div>`; }).join("")}
       </div>
       <div class="card form" style="margin-top:16px">
-        <div class="row-between"><span>프로젝트 진척 현황</span><span class="muted">오늘 ${today()}</span></div>
+        <div class="row-between"><span>프로젝트 진척 현황 <small class="muted">오늘 ${today().replaceAll("-", ".")}</small></span>
+          ${p.tasks?.length ? `<button type="button" class="btn sm" data-action="edittasks" data-pid="${pid}">${S.taskEdit === pid ? "완료" : "수정"}</button>` : ""}</div>
         ${(p.tasks || []).map((t) => { const pct = taskPct(t); return `<div class="field">
           <div class="row-between"><span>${esc(t.name)}</span>
-            <span class="task-pct"><b>${pct === null ? "기간 입력" : pct + "%"}</b><button class="icon-btn" data-action="deltask" data-pid="${pid}" data-tid="${t.id}" aria-label="${esc(t.name)} 삭제">${I.trash}</button></span></div>
-          <div class="date-range">
-            <input type="date" data-task="${t.id}" data-f="start" data-pid="${pid}" value="${esc(t.start || "")}" aria-label="${esc(t.name)} 시작"><span>~</span>
-            <input type="date" data-task="${t.id}" data-f="end" data-pid="${pid}" value="${esc(t.end || "")}" aria-label="${esc(t.name)} 종료"></div>
+            <span class="task-pct"><b>${pct === null ? "기간 입력" : pct + "%"}</b>${S.taskEdit === pid ? `<button class="icon-btn" data-action="deltask" data-pid="${pid}" data-tid="${t.id}" aria-label="${esc(t.name)} 삭제">${I.trash}</button>` : ""}</span></div>
+          ${S.taskEdit === pid ? `<button type="button" class="btn block range-btn" data-action="pickrange" data-pid="${pid}" data-tid="${t.id}">${t.start ? fmtRange(t.start, t.end) : "기간 선택"}</button>`
+            : `<div class="muted">${t.start ? fmtRange(t.start, t.end) : "기간 없음"}</div>`}
           <div class="bar"><i style="width:${pct || 0}%"></i></div></div>`; }).join("")}
         <button type="button" class="btn block dashed" data-action="addtask" data-pid="${pid}">${I.plus}<span>진척 항목 추가</span></button>
       </div>
@@ -1159,14 +1203,37 @@ document.addEventListener("click", async (e) => {
     await db.put("meta", ps, "projects");
     renderProject(p.id);
     toast(p.status === "완료" ? "프로젝트를 완료로 표시했습니다" : "진행중으로 되돌렸습니다");
-  } else if (act === "addtask" || act === "deltask") {
+  } else if (act === "edittasks") {
+    S.taskEdit = S.taskEdit === t.dataset.pid ? null : t.dataset.pid;
+    renderProject(t.dataset.pid);
+  } else if (act === "editsched") {
+    S.schedEdit = S.schedEdit === t.dataset.pid ? null : t.dataset.pid;
+    renderProject(t.dataset.pid);
+  } else if (act === "pickrange" && t.dataset.sk) {
+    const ps = await getProjects();
+    const p = ps.find((x) => x.id === t.dataset.pid);
+    const k = t.dataset.sk, [, label, range] = SCHEDULE.find((x) => x[0] === k);
+    const r = await pickRange(label + (range ? " 기간" : ""), p.dates?.[k], range ? p.dates?.[k + "End"] : "", !range);
+    if (!r) return;
+    p.dates = { ...p.dates, [k]: r[0], ...(range && { [k + "End"]: r[1] }) };
+    await db.put("meta", ps, "projects");
+    renderProject(p.id);
+    toast("일정을 저장했습니다");
+  } else if (act === "addtask" || act === "deltask" || act === "pickrange") {
     const ps = await getProjects();
     const p = ps.find((x) => x.id === t.dataset.pid);
     p.tasks ||= [];
-    if (act === "addtask") {
-      const name = await ask("진척 항목 이름 (예: 설계, 기구, 전장, 비전)", "");
-      if (!name) return;
-      p.tasks.push({ id: uid(), name, start: "", end: "" });
+    if (act === "addtask" || act === "pickrange") {
+      let tk = p.tasks.find((x) => x.id === t.dataset.tid);
+      if (!tk) {
+        const name = await ask("진척 항목 이름 (예: 설계, 기구, 전장, 비전)", "");
+        if (!name) return;
+        tk = { id: uid(), name, start: "", end: "" };
+      }
+      const r = await pickRange(`${tk.name} 기간`, tk.start, tk.end);
+      if (r) [tk.start, tk.end] = r;
+      if (!p.tasks.includes(tk)) p.tasks.push(tk); // 새 항목은 기간을 취소해도 추가 (나중에 수정)
+      else if (!r) return;
     } else {
       const tk = p.tasks.find((x) => x.id === t.dataset.tid);
       if (!await confirmBox(`'${tk.name}' 항목을 삭제할까요?`)) return;
@@ -1258,18 +1325,6 @@ document.addEventListener("change", async (e) => {
     await savePhoto(o.dataset.key, o.dataset.slot, t.files[0]);
   } else if (t.dataset.change === "iphoto" && t.files?.[0]) {
     await saveIssuePhoto(t.dataset.iid, t.dataset.ik, t.files[0]);
-  } else if (t.dataset.sched) {
-    const ps = await getProjects();
-    const p = ps.find((x) => x.id === t.dataset.pid);
-    p.dates = { ...p.dates, [t.dataset.sched]: t.value };
-    await db.put("meta", ps, "projects");
-    toast("일정을 저장했습니다");
-  } else if (t.dataset.task) {
-    const ps = await getProjects();
-    const p = ps.find((x) => x.id === t.dataset.pid);
-    p.tasks.find((x) => x.id === t.dataset.task)[t.dataset.f] = t.value;
-    await db.put("meta", ps, "projects");
-    renderProject(p.id);
   } else if (t.dataset.change === "template" && t.files?.[0]) {
     await importTemplate(t.files[0]);
     route();
