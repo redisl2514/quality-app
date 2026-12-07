@@ -2,7 +2,7 @@ import { db, photoKey } from "./db.js";
 import { parseTemplate, parsePhotoBook, defaultLayout, MODEL_VER } from "./template.js";
 import { buildWorkbook, buildIssueWorkbook, exportFileName } from "./export.js";
 
-const APP_VERSION = "0.9.4";
+const APP_VERSION = "0.9.5";
 const $app = document.getElementById("app");
 
 const S = {
@@ -140,6 +140,9 @@ function pickRange(title, start = "", end = "", single = false) { // single: 하
     document.body.appendChild(o);
   });
 }
+// 진척 항목 순서: 시작일 → 종료일 순, 기간이 없는 항목은 맨 아래
+const byDate = (a, b) => (a.start || "9").localeCompare(b.start || "9") || (a.end || "").localeCompare(b.end || "");
+console.assert(JSON.stringify([{ start: "" }, { start: "2026-12-14" }, { start: "2026-12-10" }].sort(byDate).map((t) => t.start)) === '["2026-12-10","2026-12-14",""]');
 // 2026.12.07 ~ 15 처럼 같은 달이면 일만, 같은 해면 월.일만 표시
 function fmtRange(s, e) {
   const a = s.replaceAll("-", "."), b = e.replaceAll("-", ".");
@@ -436,7 +439,7 @@ async function renderProject(pid) {
       <div class="card form" style="margin-top:16px">
         <div class="row-between"><span>프로젝트 진척 현황 <small class="muted">오늘 ${today().replaceAll("-", ".")}</small></span>
           ${p.tasks?.length ? `<button type="button" class="btn sm" data-action="edittasks" data-pid="${pid}">${S.taskEdit === pid ? "완료" : "수정"}</button>` : ""}</div>
-        ${(p.tasks || []).map((t) => { const pct = taskPct(t); return `<div class="field">
+        ${[...(p.tasks || [])].sort(byDate).map((t) => { const pct = taskPct(t); return `<div class="field">
           <div class="row-between"><span>${esc(t.name)}</span>
             <span class="task-pct"><b>${pct === null ? "기간 입력" : pct + "%"}</b>${S.taskEdit === pid ? `<button class="icon-btn" data-action="deltask" data-pid="${pid}" data-tid="${t.id}" aria-label="${esc(t.name)} 삭제">${I.trash}</button>` : ""}</span></div>
           ${S.taskEdit === pid ? `<button type="button" class="btn block range-btn" data-action="pickrange" data-pid="${pid}" data-tid="${t.id}">${t.start ? fmtRange(t.start, t.end) : "기간 선택"}</button>`
