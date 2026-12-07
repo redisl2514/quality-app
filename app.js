@@ -2,7 +2,7 @@ import { db, photoKey } from "./db.js";
 import { parseTemplate, parsePhotoBook, defaultLayout, MODEL_VER } from "./template.js";
 import { buildWorkbook, buildIssueWorkbook, exportFileName } from "./export.js";
 
-const APP_VERSION = "0.9.8";
+const APP_VERSION = "0.9.9";
 const $app = document.getElementById("app");
 
 const S = {
@@ -379,7 +379,7 @@ function renderNoTemplate() {
 }
 
 // ---------- 화면: 프로젝트 (업무 메뉴) ----------
-const SCHEDULE = [["mid", "중간검수", 1], ["final", "최종검수", 1], ["ship", "출하(공장)"], ["eta", "ETA"]]; // 1 = 기간(시작~끝, 끝은 {키}End)
+const SCHEDULE = [["mid", "중간검수", 1], ["final", "최종검수", 1], ["ship", "출하(공장)"], ["etd", "ETD"], ["eta", "ETA"]]; // 1 = 기간(시작~끝, 끝은 {키}End)
 // 진척률: 오늘이 기간의 며칠째인지 (시작일 전 0%, 종료일부터 100%)
 function taskPct(t) {
   if (!t.start || !t.end || t.end < t.start) return null;
@@ -444,7 +444,7 @@ async function renderProject(pid) {
           <button type="button" class="icon-btn fold-btn${fold ? "" : " up"}" data-action="foldplan" data-key="planFold" data-pid="${pid}" aria-expanded="${!fold}" aria-label="${fold ? "보여주기" : "줄이기"}">${I.chevron}</button></span></div>
         ${fold ? "" : `${[...(p.tasks || [])].sort(byDate).map((t) => { const pct = taskPct(t); return `<div class="field">
           <div class="row-between"><span>${esc(t.name)}</span>
-            <span class="task-pct"><b>${pct === null ? "기간 입력" : pct + "%"}</b>${S.taskEdit === pid ? `<button class="icon-btn" data-action="deltask" data-pid="${pid}" data-tid="${t.id}" aria-label="${esc(t.name)} 삭제">${I.trash}</button>` : ""}</span></div>
+            <span class="task-pct"><b>${pct === null ? "기간 입력" : pct + "%"}</b>${S.taskEdit === pid ? `<button class="icon-btn" data-action="renametask" data-pid="${pid}" data-tid="${t.id}" aria-label="${esc(t.name)} 이름 수정">${I.edit}</button><button class="icon-btn" data-action="deltask" data-pid="${pid}" data-tid="${t.id}" aria-label="${esc(t.name)} 삭제">${I.trash}</button>` : ""}</span></div>
           ${S.taskEdit === pid ? `<button type="button" class="btn block range-btn" data-action="pickrange" data-pid="${pid}" data-tid="${t.id}">${t.start ? fmtRange(t.start, t.end) : "기간 선택"}</button>`
             : `<div class="muted">${t.start ? fmtRange(t.start, t.end) : "기간 없음"}</div>`}
           <div class="bar"><i style="width:${pct || 0}%"></i></div></div>`; }).join("")}
@@ -1216,6 +1216,15 @@ document.addEventListener("click", async (e) => {
   } else if (act === "edittasks") {
     S.taskEdit = S.taskEdit === t.dataset.pid ? null : t.dataset.pid;
     renderProject(t.dataset.pid);
+  } else if (act === "renametask") {
+    const ps = await getProjects();
+    const p = ps.find((x) => x.id === t.dataset.pid);
+    const tk = p.tasks.find((x) => x.id === t.dataset.tid);
+    const name = await ask("진척 항목 이름을 입력하세요", tk.name);
+    if (!name || name === tk.name) return;
+    tk.name = name;
+    await db.put("meta", ps, "projects");
+    renderProject(p.id);
   } else if (act === "editsched") {
     S.schedEdit = S.schedEdit === t.dataset.pid ? null : t.dataset.pid;
     renderProject(t.dataset.pid);
