@@ -2,7 +2,7 @@ import { db, photoKey } from "./db.js";
 import { parseTemplate, parsePhotoBook, defaultLayout, MODEL_VER } from "./template.js";
 import { buildWorkbook, buildIssueWorkbook, exportFileName } from "./export.js";
 
-const APP_VERSION = "0.9.6";
+const APP_VERSION = "0.9.7";
 const $app = document.getElementById("app");
 
 const S = {
@@ -440,7 +440,7 @@ async function renderProject(pid) {
       <div class="card form" style="margin-top:16px">
         <div class="row-between"><span>프로젝트 Master Plan<small class="muted plan-sub">오늘 ${today().replaceAll("-", ".")}${fold ? ` · ${p.tasks?.length || 0}개 항목` : ""}</small></span>
           <span class="task-pct">${p.tasks?.length && !fold ? `<button type="button" class="btn sm" data-action="edittasks" data-pid="${pid}">${S.taskEdit === pid ? "완료" : "수정"}</button>` : ""}
-          <button type="button" class="btn sm ghost" data-action="foldplan" data-pid="${pid}" aria-expanded="${!fold}">${fold ? "보여주기" : "줄이기"}</button></span></div>
+          <button type="button" class="icon-btn fold-btn${fold ? "" : " up"}" data-action="foldplan" data-pid="${pid}" aria-expanded="${!fold}" aria-label="${fold ? "보여주기" : "줄이기"}">${I.chevron}</button></span></div>
         ${fold ? "" : `${[...(p.tasks || [])].sort(byDate).map((t) => { const pct = taskPct(t); return `<div class="field">
           <div class="row-between"><span>${esc(t.name)}</span>
             <span class="task-pct"><b>${pct === null ? "기간 입력" : pct + "%"}</b>${S.taskEdit === pid ? `<button class="icon-btn" data-action="deltask" data-pid="${pid}" data-tid="${t.id}" aria-label="${esc(t.name)} 삭제">${I.trash}</button>` : ""}</span></div>
